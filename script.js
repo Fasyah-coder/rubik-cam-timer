@@ -25,6 +25,7 @@
   let W = 640, H = 480;
   let cameras = [];
   let currentDeviceId = null;
+  let currentFacing = null; // 'environment' | 'user' | null
   let cell = 36;
   const tmp = document.createElement('canvas');
   let tctx = null;
@@ -122,6 +123,17 @@
     return cameras;
   }
 
+  function updateCameraUI() {
+    const label = currentFacing === 'environment'
+      ? 'Kamera Belakang'
+      : currentFacing === 'user'
+        ? 'Kamera Depan'
+        : 'Kamera';
+    btnSwitchCam.textContent = `Ganti Kamera — ${label}`;
+    // Mirror HANYA untuk kamera depan (selfie), matikan untuk kamera belakang
+    video.style.transform = currentFacing === 'user' ? 'scaleX(-1)' : 'scaleX(1)';
+  }
+
   async function startCamera(deviceId = null) {
     // Stop stream lama jika ada
     if (stream) {
@@ -132,10 +144,11 @@
     errDetail.style.display = 'none';
     errDetail.textContent = '';
 
+    // Pertama kali dibuka (deviceId null): prioritas kamera belakang, tapi tidak memberatkan
     const constraints = {
       video: {
         deviceId: deviceId ? { exact: deviceId } : undefined,
-        facingMode: deviceId ? undefined : 'environment',
+        facingMode: deviceId ? undefined : { ideal: 'environment' },
         width: { ideal: 1280 },
         height: { ideal: 720 }
       }
@@ -146,7 +159,7 @@
       stream = await navigator.mediaDevices.getUserMedia(constraints);
     } catch (e) {
       lastErr = e;
-      // Fallback ke constraint umum jika facingMode tidak didukung / tidak ada kamera belakang
+      // Fallback ke constraint umum jika facingMode tidak didukung / tidak ada kamera sesuai
       if (e.name === 'OverconstrainedError' || e.name === 'NotFoundError' || e.name === 'TypeError') {
         try {
           stream = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -164,6 +177,7 @@
         : 'Kamera tidak tersedia.';
       errDetail.style.display = 'block';
       await listCameras();
+      updateCameraUI();
       return;
     }
 
@@ -174,6 +188,18 @@
       if (video.readyState >= 2) return resolve();
       video.onloadedmetadata = resolve;
     });
+
+    // Deteksi facing aktual dari track yang aktif (lebih andal dari teks label)
+    const track = stream.getVideoTracks()[0];
+    if (track) {
+      const s = track.getSettings();
+      currentDeviceId = s.deviceId || currentDeviceId || null;
+      currentFacing = s.facingMode || null;
+    }
+    if (!currentFacing) {
+      currentFacing = deviceId ? 'user' : 'environment';
+    }
+
     W = video.videoWidth || 640;
     H = video.videoHeight || 480;
     tmp.width = W; tmp.height = H;
@@ -184,6 +210,7 @@
     buildGuide();
     errBanner.style.display = 'none';
     await listCameras();
+    updateCameraUI();
     rafId = requestAnimationFrame(loop);
   }
 
