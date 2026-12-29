@@ -20,7 +20,9 @@
     <video id="video" playsinline autoplay muted></video>
     <canvas id="overlay" class="overlay"></canvas>
     <button id="btn-cam">Mulai Kamera</button>
+    <button id="btn-switch-cam" style="display:none">Ganti Kamera</button>
   </div>
+  <div id="cam-error-detail" class="error" style="display:none;margin-top:8px"></div>
 
   <div class="timer-wrap">
     <div id="time">0.000</div>
@@ -37,6 +39,10 @@
     <div class="row">
       <label>Sensitivitas Latar Meja <span id="val-bg">60</span></label>
       <input type="range" id="tol-bg" min="10" max="200" value="60">
+    </div>
+    <div class="row" id="cam-row" style="display:none">
+      <label>Kamera <span id="val-cam"></span></label>
+      <select id="cam-select"></select>
     </div>
   </div>
 

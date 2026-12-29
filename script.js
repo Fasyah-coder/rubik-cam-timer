@@ -16,9 +16,15 @@
   const lblTol = document.getElementById('val-tol');
   const lblBg = document.getElementById('val-bg');
   const errBanner = document.getElementById('camera-error');
+  const errDetail = document.getElementById('cam-error-detail');
+  const btnSwitchCam = document.getElementById('btn-switch-cam');
+  const camRow = document.getElementById('cam-row');
+  const camSelect = document.getElementById('cam-select');
 
   let stream = null;
   let W = 640, H = 480;
+  let cameras = [];
+  let currentDeviceId = null;
   let cell = 36;
   const tmp = document.createElement('canvas');
   let tctx = null;
@@ -97,20 +103,71 @@
   }
 
   /* ---------- kamera ---------- */
-  async function startCamera() {
+  async function listCameras() {
+    cameras = [];
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    devices.forEach(d => {
+      if (d.kind === 'videoinput') cameras.push(d);
+    });
+    camSelect.innerHTML = '';
+    cameras.forEach((c, i) => {
+      const o = document.createElement('option');
+      o.value = c.deviceId || '';
+      o.textContent = c.label || `Kamera ${i + 1}`;
+      camSelect.appendChild(o);
+    });
+    camRow.style.display = cameras.length > 1 ? 'flex' : 'none';
+    btnSwitchCam.style.display = cameras.length > 1 ? 'inline-flex' : 'none';
+    return cameras;
+  }
+
+  async function startCamera(deviceId = null) {
+    // Stop stream lama jika ada
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+    errBanner.style.display = 'none';
+    errDetail.style.display = 'none';
+    errDetail.textContent = '';
+
+    const constraints = {
+      video: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        facingMode: deviceId ? undefined : 'environment',
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      }
+    };
+
+    let lastErr = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
-      });
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
     } catch (e) {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true });
-      } catch (e2) {
-        errBanner.style.display = 'block';
-        btnCam.style.display = 'inline-flex';
-        return;
+      lastErr = e;
+      // Fallback ke constraint umum jika facingMode tidak didukung / tidak ada kamera belakang
+      if (e.name === 'OverconstrainedError' || e.name === 'NotFoundError' || e.name === 'TypeError') {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        } catch (e2) {
+          lastErr = e2;
+        }
       }
     }
+
+    if (!stream || lastErr) {
+      errBanner.style.display = 'block';
+      btnCam.style.display = 'inline-flex';
+      errDetail.textContent = lastErr
+        ? `${lastErr.name}: ${lastErr.message}`
+        : 'Kamera tidak tersedia.';
+      errDetail.style.display = 'block';
+      await listCameras();
+      return;
+    }
+
+    currentDeviceId = deviceId;
     video.srcObject = stream;
     btnCam.style.display = 'none';
     await new Promise(resolve => {
@@ -126,7 +183,17 @@
     cell = Math.min(W, H) * 0.075;
     buildGuide();
     errBanner.style.display = 'none';
+    await listCameras();
     rafId = requestAnimationFrame(loop);
+  }
+
+  async function switchCamera() {
+    await listCameras();
+    if (cameras.length < 2) return;
+    const idx = cameras.findIndex(c => c.deviceId === currentDeviceId);
+    const next = cameras[(idx + 1) % cameras.length];
+    await startCamera(next.deviceId);
+    camSelect.value = next.deviceId || '';
   }
 
   /* ---------- panduan isometik (3 sisi x 3x3 = 27 titik) ---------- */
@@ -381,7 +448,11 @@
   }
 
   /* ---------- kontrol ---------- */
-  btnCam.addEventListener('click', startCamera);
+  btnCam.addEventListener('click', () => startCamera(null));
+  btnSwitchCam.addEventListener('click', switchCamera);
+  camSelect.addEventListener('change', () => {
+    startCamera(camSelect.value || null);
+  });
   btnCalibrate.addEventListener('click', () => {
     const data = sampleAll();
     if (!data.length) { alert('Arahkan kamera ke meja kosong terlebih dahulu.'); return; }
@@ -396,5 +467,5 @@
 
   renderBest();
   renderHistory();
-  startCamera();
+  startCamera(null);
 })();
